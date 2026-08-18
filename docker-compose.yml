@@ -1,0 +1,19 @@
+# Optional. App runs without this. Set KAFKA_ENABLED=true in .env after start.
+services:
+  redpanda:
+    image: redpandadata/redpanda:v24.2.11
+    command:
+      - redpanda
+      - start
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - internal://redpanda:9092,external://localhost:19092
+      - --mode
+      - dev-container
+    ports:
+      - "19092:19092"
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
