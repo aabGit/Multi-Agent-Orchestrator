@@ -1,4 +1,23 @@
-.venv/
+# Ignore `docs/` but allow `Docs/`
+/docs/
+!Docs/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+env/
+venv/
+.env
+.venv
+dist/
+build/
+*.egg-info/
+
+# Editor dirs
+.vscode/
+.DS_Store.venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -9,9 +28,10 @@ __pycache__/
 dist/
 build/
 .DS_Store
-web/node_modules/
-web/dist/
-mfe-sidebar/node_modules/
-mfe-sidebar/dist/
 samples/
-pdfs/*.pdf
+pdfs/
+pdf_assets/
+secrets/
+*-credentials.json
+*-service-account.json
+Do not, push. Do not commit. Okay, then rest of things should be able to commit.pdf
