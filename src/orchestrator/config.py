@@ -59,14 +59,14 @@ class Settings(BaseSettings):
     pinecone_embed_model: str = "llama-text-embed-v2"
     max_turns: int = 8
 
-    jwt_secret: str = ""
+    jwt_secret: str = "replace-with-a-secure-secret"
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
     refresh_token_days: int = 7
-    auth_username: str = ""
-    auth_password: str = ""
+    auth_username: str = "aleem"
+    auth_password: str = "aleem123"
     guest_username: str = "guest"
-    guest_password: str = ""
+    guest_password: str = "guest123"
 
     # Three named configs for interviews. Only APP_ENV=local is a real running server.
     app_env: AppEnv = Field(

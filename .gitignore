@@ -1,37 +1,39 @@
-# Ignore `docs/` but allow `Docs/`
+# Ignore generated docs and build artifacts
 /docs/
 !Docs/
 
-# Python artifacts
+# Python virtual environments and caches
 __pycache__/
 *.py[cod]
 *.pyo
 *.pyd
+.venv/
 env/
 venv/
-.env
-.venv
-dist/
-build/
-*.egg-info/
-
-# Editor dirs
-.vscode/
-.DS_Store.venv/
-__pycache__/
-*.py[cod]
 .pytest_cache/
 .mypy_cache/
-.env
-.chroma/
 *.egg-info/
 dist/
 build/
-.DS_Store
+
+# Local secrets and environment files
+.env
+.env.local
+.env.*
+!.env.example
+!.env.local.example
+!.env.development.example
+!.env.staging.example
+
+# Local data directories
+.chroma/
 samples/
 pdfs/
 pdf_assets/
 secrets/
 *-credentials.json
 *-service-account.json
-Do not, push. Do not commit. Okay, then rest of things should be able to commit.pdf
+
+# Editor files
+.vscode/
+.DS_Store
