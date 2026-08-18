@@ -12,7 +12,7 @@ This project is not a cloud-native platform or Kubernetes deployment. It is a si
 
 ```mermaid
 flowchart TD
-    A[React frontend or HTTP client] --> B[FastAPI API :8002]
+    A[HTTP client or UI] --> B[FastAPI API :8002]
     B --> C[LangGraph supervisor]
     C --> D[Researcher]
     C --> E[Writer]

@@ -51,31 +51,31 @@ The researcher uses Python `web_search`. The MCP server wraps the same functions
 - **LangChain** = prompt + model objects
 - **LangSmith** = traces of every call
 
-## 6. Compare the two projects
+## 6. Current repo boundary
 
-|                  | Research agent                | Orchestrator                         |
-| ---------------- | ----------------------------- | ------------------------------------ |
-| How many brains? | One loop                      | Supervisor + 4 workers               |
-| Stop condition   | Critique `done`               | Supervisor picks `finish`            |
-| Default port     | 8001                          | 8002                                 |
-| Best demo        | "Research X and cite sources" | "Produce a briefing, then review it" |
+This repository is the backend-oriented demo itself. The local service layout in this repo is:
+
+- `python -m orchestrator.api` on port 8002
+- `python -m orchestrator.auth_service` on port 8003
+- `python -m orchestrator.pdf_service` on port 8005
+- optional `python -m orchestrator.gateway` on port 8004
+
+This is a single codebase with multiple local FastAPI processes. It is not a production cloud deployment, and there is no separate research service or GraphQL service implemented here.
 
 ## 7. Exercises
 
 1. Run a task and read the dispatch `log`. That log _is_ the lesson.
 2. Force the supervisor to skip coder unless the word `python` is in the task (hint: add an `if` before the LLM call).
 3. Add a `fact_checker` worker and a new edge back to supervisor.
-4. Point LangSmith at both projects (`LANGCHAIN_PROJECT` differs) and compare traces.
+4. Point LangSmith at the project and compare traces across runs.
 
-You now have the Phase-2 backend shape: Python 3.11, LangGraph graphs, LLM layer (including Azure/Bedrock _if you have accounts_), MCP tools, RAG memory, LangSmith observability.
+You now have the Phase-2 backend shape: Python 3.11, LangGraph graphs, LLM layer (including Azure/Bedrock _if you have accounts_), MCP tools, RAG memory, and LangSmith observability.
 
-Two FastAPI apps (ports 8001 and 8002) is the microservices picture. They would integrate with HTTP, not with a fake mesh. GraphQL is on the research service only.
+## 8. JWT, Kafka, and optional local services
 
-## 8. JWT, Kafka, React (what we added)
-
-- Login: `POST /auth/login` or OAuth2 `POST /oauth2/token`. Demo credentials are configured
-  through environment variables; see `.env.example` for the required keys.
-- Access JWT 15 minutes. Refresh token rotates (`rotate_refresh`). React `authFetch` retries once after 401.
+- Login: `POST /auth/login` or OAuth2 `POST /oauth2/token`. Demo credentials are configured through environment variables; see `.env.example` for the required keys.
+- Access JWT 15 minutes. Refresh token rotates (`rotate_refresh`).
 - `RequestLogMiddleware` logs every request. `retry_call` retries Kafka publish. Kafka is off unless `KAFKA_ENABLED=true`.
-- React host `:5173` + sidebar MFE `:5174`. Tailwind login page. Overlay loader on chat/upload.
+- Redis is optional for refresh-token state and falls back to in-memory storage when disabled.
 - PDF list of APIs: `GET /catalog/apis` and `/docs`.
+- The API, auth, PDF, and optional gateway services are separate local processes in the same repository; they are not independently deployed production services.
