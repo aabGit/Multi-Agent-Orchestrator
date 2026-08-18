@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.env
+.chroma/
+*.egg-info/
+dist/
+build/
+.DS_Store
+web/node_modules/
+web/dist/
+mfe-sidebar/node_modules/
+mfe-sidebar/dist/
+samples/
+pdfs/*.pdf
