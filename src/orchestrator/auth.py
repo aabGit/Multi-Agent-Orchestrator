@@ -1,8 +1,8 @@
 """JWT access + refresh tokens (OAuth2-style).
 
 Access token: short-lived, sent as Bearer. Refresh token: longer, rotated.
-Demo users: AUTH_USERNAME / AUTH_PASSWORD (default aleem / aleem123, role admin)
-and guest / guest123 (role user).
+Demo users are configured through environment variables (`AUTH_USERNAME`, `AUTH_PASSWORD`,
+`GUEST_USERNAME`, `GUEST_PASSWORD`). Do not hardcode real credentials in source.
 This is not Google login — it is the OAuth2 resource-owner password + refresh grants.
 RBAC is a JWT ``role`` claim: admin | user. Not Okta.
 """
@@ -45,14 +45,23 @@ def _encode(payload: dict, ttl: timedelta) -> str:
 
 
 def demo_users() -> dict[str, tuple[str, Role]]:
-    """username -> (password, role). aleem is admin. guest is a normal user."""
+    """username -> (password, role).
+
+    Credentials are taken from environment-backed settings. If the
+    admin or guest credentials are not configured, they are not
+    provided here so a deploy must supply them via environment
+    variables (see .env.example).
+    """
     settings = get_settings()
-    admin = settings.auth_username.strip().lower()
-    users: dict[str, tuple[str, Role]] = {
-        admin: (settings.auth_password, "admin"),
-    }
-    if "guest" not in users:
-        users["guest"] = ("guest123", "user")
+    users: dict[str, tuple[str, Role]] = {}
+    # Add admin only when configured
+    if settings.auth_username and settings.auth_password:
+        admin = settings.auth_username.strip().lower()
+        users[admin] = (settings.auth_password, "admin")
+    # Add guest only when configured
+    guest_name = (settings.guest_username or "guest").strip().lower()
+    if settings.guest_password:
+        users[guest_name] = (settings.guest_password, "user")
     return users
 
 

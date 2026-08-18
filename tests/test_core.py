@@ -2,7 +2,7 @@ from fastapi.testclient import TestClient
 
 from orchestrator.agents import _parse_json, route_from_supervisor
 from orchestrator.api import app
-from orchestrator.config import Settings
+from orchestrator.config import Settings, get_settings
 from orchestrator.llm import get_chat_model
 from orchestrator.pdf_ingest import chunk_text
 from orchestrator.pinecone_store import uses_pinecone
@@ -85,7 +85,11 @@ def test_prompts_api_has_small_and_large():
     client = TestClient(app)
     denied = client.get("/prompts")
     assert denied.status_code == 401
-    login = client.post("/auth/login", json={"username": "Aleem", "password": "aleem123"})
+    settings = get_settings()
+    login = client.post(
+        "/auth/login",
+        json={"username": settings.auth_username, "password": settings.auth_password},
+    )
     assert login.status_code == 200
     token = login.json()["access_token"]
     response = client.get("/prompts", headers={"Authorization": f"Bearer {token}"})
@@ -112,9 +116,10 @@ def test_chat_routes_general_vs_pdf():
 
 def test_oauth2_refresh_rotates():
     client = TestClient(app)
+    settings = get_settings()
     first = client.post(
         "/oauth2/token",
-        data={"grant_type": "password", "username": "aleem", "password": "aleem123"},
+        data={"grant_type": "password", "username": settings.auth_username, "password": settings.auth_password},
     )
     assert first.status_code == 200
     refresh = first.json()["refresh_token"]
@@ -133,7 +138,11 @@ def test_oauth2_refresh_rotates():
 
 def test_sso_and_chats_and_rate_headers():
     client = TestClient(app)
-    sso = client.post("/auth/sso", json={"username": "aleem", "password": "aleem123"})
+    settings = get_settings()
+    sso = client.post(
+        "/auth/sso",
+        json={"username": settings.auth_username, "password": settings.auth_password},
+    )
     assert sso.status_code == 200
     assert sso.json()["sso"] == "lumen-idp"
     token = sso.json()["access_token"]
@@ -173,7 +182,11 @@ def test_pydantic_validation_and_guardrails():
     client = TestClient(app)
     too_short = client.post("/auth/login", json={"username": "a", "password": "x"})
     assert too_short.status_code == 422
-    login = client.post("/auth/login", json={"username": "aleem", "password": "aleem123"})
+    settings = get_settings()
+    login = client.post(
+        "/auth/login",
+        json={"username": settings.auth_username, "password": settings.auth_password},
+    )
     token = login.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
     short_q = client.post("/chat", json={"question": "hi"}, headers=headers)
@@ -188,7 +201,11 @@ def test_pydantic_validation_and_guardrails():
 
 def test_rbac_admin_vs_user():
     client = TestClient(app)
-    admin = client.post("/auth/login", json={"username": "aleem", "password": "aleem123"})
+    settings = get_settings()
+    admin = client.post(
+        "/auth/login",
+        json={"username": settings.auth_username, "password": settings.auth_password},
+    )
     assert admin.status_code == 200
     admin_headers = {"Authorization": f"Bearer {admin.json()['access_token']}"}
     me = client.get("/auth/me", headers=admin_headers)
@@ -196,7 +213,11 @@ def test_rbac_admin_vs_user():
     assert me.json()["username"] == "aleem"
     assert me.json()["role"] == "admin"
     assert me.json()["env"] == "local"
-    guest = client.post("/auth/login", json={"username": "guest", "password": "guest123"})
+    settings = get_settings()
+    guest = client.post(
+        "/auth/login",
+        json={"username": settings.guest_username, "password": settings.guest_password},
+    )
     assert guest.status_code == 200
     guest_headers = {"Authorization": f"Bearer {guest.json()['access_token']}"}
     guest_me = client.get("/auth/me", headers=guest_headers)
