@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 
 from orchestrator.auth import (
     TokenPair,
@@ -33,11 +32,15 @@ from orchestrator.history_store import (
 )
 from orchestrator.kafka_bus import publish, recent_events
 from orchestrator.middleware import RequestLogMiddleware, setup_logging
-from orchestrator.pdf_ingest import (
-    SAMPLES_DIR,
-    ensure_sample_pdfs,
-    ingest_pdf_bytes,
+from orchestrator.drive_pdfs import (
+    drive_configured,
+    download_drive_pdf,
+    ingest_drive_pdfs,
+    list_drive_pdfs,
+    push_local_sample_pdfs,
+    store_user_pdf_on_drive,
 )
+from orchestrator.pdf_ingest import ingest_pdf_bytes
 from orchestrator.concepts import list_concepts
 from orchestrator.prompts import list_prompts
 from orchestrator.rate_limit import RateLimitMiddleware
@@ -55,7 +58,6 @@ from orchestrator.state import blank_state
 
 load_dotenv()
 setup_logging()
-ensure_sample_pdfs()
 
 app = FastAPI(
     title="Multi-Agent Orchestrator",
@@ -102,11 +104,13 @@ def catalog_apis(_admin: str = Depends(require_admin)) -> dict:
             {"method": "POST", "path": "/oauth2/token", "fn": "oauth2_token"},
         ],
         "microservices": [
-            {"name": "research-agent", "port": 8001, "job": "web research loop"},
-            {"name": "orchestrator-rag", "port": 8002, "job": "PDF RAG chat + supervisor /run"},
-            {"name": "orchestrator-auth", "port": 8003, "job": "JWT login and refresh only"},
-            {"name": "lumen-gateway", "port": 8004, "job": "optional API gateway (rate limit + proxy to 8002)"},
+            {"name": "research-agent", "port": 8001, "job": "web research loop (other repo)", "entry": "python -m research_agent.api"},
+            {"name": "orchestrator-rag", "port": 8002, "job": "PDF RAG chat + supervisor /run", "entry": "python -m orchestrator.api"},
+            {"name": "orchestrator-auth", "port": 8003, "job": "JWT login and refresh only", "entry": "python -m orchestrator.auth_service"},
+            {"name": "orchestrator-pdf", "port": 8005, "job": "Google Drive PDF store", "entry": "python -m orchestrator.pdf_service"},
+            {"name": "lumen-gateway", "port": 8004, "job": "optional API gateway (rate limit + proxy to 8002)", "entry": "python -m orchestrator.gateway"},
         ],
+        "run_all": "python -m orchestrator.microservices",
         "oauth2": {
             "password_grant": "POST /oauth2/token grant_type=password username password",
             "refresh_grant": "POST /oauth2/token grant_type=refresh_token refresh_token=...",
@@ -119,7 +123,8 @@ def catalog_apis(_admin: str = Depends(require_admin)) -> dict:
             {"method": "GET", "path": "/concepts", "fn": "concepts"},
             {"method": "GET", "path": "/events", "fn": "kafka_events", "rbac": "admin"},
             {"method": "GET", "path": "/sample-pdfs", "fn": "sample_pdfs"},
-            {"method": "GET", "path": "/sample-pdfs/{name}", "fn": "download_sample"},
+            {"method": "POST", "path": "/sample-pdfs/push", "fn": "push_sample_pdfs"},
+            {"method": "GET", "path": "/sample-pdfs/{file_id}", "fn": "download_sample"},
             {"method": "POST", "path": "/upload", "fn": "upload_pdfs"},
             {"method": "POST", "path": "/chat", "fn": "chat"},
             {"method": "WS", "path": "/ws/chat", "fn": "ws_chat"},
@@ -194,21 +199,61 @@ def concepts(_user: str = Depends(current_user)) -> dict:
 
 @app.get("/events")
 def kafka_events(_admin: str = Depends(require_admin)) -> dict:
-    return {"events": recent_events(), "folder": "pdfs"}
+    return {"events": recent_events(), "folder": "google_drive"}
 
 
 @app.get("/sample-pdfs")
 def sample_pdfs(_user: str = Depends(current_user)) -> dict:
-    return {"files": ensure_sample_pdfs(), "folder": "pdfs"}
+    if not drive_configured():
+        return {
+            "files": [],
+            "source": "google_drive",
+            "configured": False,
+            "detail": "Put test PDFs in Google Drive and set GOOGLE_DRIVE_FOLDER_ID plus GOOGLE_DRIVE_CREDENTIALS_FILE.",
+        }
+    try:
+        files = list_drive_pdfs()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)[:800]) from exc
+    return {"files": files, "source": "google_drive", "configured": True, "count": len(files)}
 
 
-@app.get("/sample-pdfs/{name}")
-def download_sample(name: str, _user: str = Depends(current_user)):
-    ensure_sample_pdfs()
-    path = (SAMPLES_DIR / Path(name).name).resolve()
-    if path.parent != SAMPLES_DIR.resolve() or not path.is_file():
-        raise HTTPException(status_code=404, detail="Unknown sample")
-    return FileResponse(path, media_type="application/pdf", filename=path.name)
+@app.post("/sample-pdfs/push")
+def push_sample_pdfs(_user: str = Depends(current_user)) -> dict:
+    """Generate TEST-CODE sample PDFs in memory and copy them into the Drive folder."""
+    if not drive_configured():
+        raise HTTPException(
+            status_code=400,
+            detail="I cannot open your Gmail Drive from here. Add GOOGLE_DRIVE_FOLDER_ID and GOOGLE_DRIVE_CREDENTIALS_FILE, share that folder with the service account, then call this again.",
+        )
+    try:
+        return push_local_sample_pdfs()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)[:800]) from exc
+
+
+@app.post("/sample-pdfs/ingest")
+def ingest_sample_pdfs(_user: str = Depends(current_user)) -> dict:
+    if not drive_configured():
+        raise HTTPException(
+            status_code=400,
+            detail="Google Drive is not configured. Sample RAG text is extracted from Drive PDFs only.",
+        )
+    try:
+        return ingest_drive_pdfs()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)[:800]) from exc
+
+
+@app.get("/sample-pdfs/{file_id}")
+def download_sample(file_id: str, _user: str = Depends(current_user)):
+    if not drive_configured():
+        raise HTTPException(status_code=400, detail="Google Drive is not configured")
+    try:
+        name, data = download_drive_pdf(file_id)
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail=str(exc)[:400]) from exc
+    return Response(content=data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/upload")
@@ -222,9 +267,21 @@ async def upload_pdfs(
         name = item.filename or "upload.pdf"
         data = await item.read()
         try:
-            row = ingest_pdf_bytes(name, data)
-            extracted = row.pop("text", "")
-            summed = summarize_text(extracted)
+            extracted_text = ""
+            if drive_configured():
+                stored = store_user_pdf_on_drive(name, data)
+                name, data = download_drive_pdf(stored["id"])
+                row = ingest_pdf_bytes(name, data)
+                extracted_text = row.pop("text", "")
+                row["drive_id"] = stored["id"]
+                row["stored"] = "google_drive"
+                row["source"] = "google_drive"
+            else:
+                row = ingest_pdf_bytes(name, data)
+                extracted_text = row.pop("text", "")
+                row["stored"] = "local"
+                row["detail"] = "Drive is not configured, so this file was chunked locally only."
+            summed = summarize_text(extracted_text)
             row["summary"] = summed["summary"]
             row["summary_source"] = summed["source"]
             saved.append(row)

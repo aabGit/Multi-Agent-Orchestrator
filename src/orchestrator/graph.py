@@ -1,11 +1,16 @@
 """Supervisor graph.
 
-Every specialist returns to the supervisor. Only the supervisor picks
-the next worker. That is the classic LangGraph "orchestrator" pattern.
+This is the multi-agent rank strategy in action: a single supervisor acts as the
+rank manager and decides the next worker. The researchers, writers, coder, and
+reviewer do not talk directly to each other; they only update shared state and
+return to the supervisor.
 
     START -> supervisor -> researcher|writer|coder|reviewer|finish
                  ^              |
                  +--------------+
+
+Typical run:
+    python -m orchestrator.cli "Write a short architecture summary for a multi-agent system"
 """
 
 from langgraph.graph import END, START, StateGraph

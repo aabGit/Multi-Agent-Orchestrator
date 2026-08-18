@@ -23,12 +23,12 @@ def list_concepts() -> list[dict]:
         {
             "id": "microservice",
             "title": "What is a microservice?",
-            "text": "A small program with one job and its own process. Here: research 8001, RAG/orchestrator 8002, auth 8003. They talk over HTTP JSON, not one giant file.",
+            "text": "A small program with one job and its own process. Project 2 Python services: RAG 8002, auth 8003, PDF/Drive store 8005, optional gateway 8004. Research agent is 8001 in the other repo. They talk over HTTP JSON and share a JWT secret.",
         },
         {
             "id": "mfe",
             "title": "What is a micro-frontend?",
-            "text": "Split the UI into independently built pieces. The left sidebar is mfe-sidebar on :5174. The host lazy-loads it and falls back to local Sidebar.tsx.",
+            "text": "Split the UI into independently built apps. Host shell (login + chat) is rag-application-frontend on :5173. Sidebar is the remote MFE on :5174 (mfe-sidebar). The host lazy-loads sidebar/Sidebar and falls back to the local Sidebar if the remote is down.",
         },
         {
             "id": "kafka",

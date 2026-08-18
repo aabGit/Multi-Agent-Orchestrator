@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     redis_url: str = "redis://127.0.0.1:6379/0"
     rate_limit_per_minute: int = 60
 
+    # Sample test PDFs: Google Drive folder only (share the folder with the service account).
+    google_drive_folder_id: str = ""
+    google_drive_credentials_file: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -1,10 +1,7 @@
-"""Auth microservice: JWT login and refresh only.
+"""Auth microservice: JWT login, SSO (same IdP), and refresh only.
 
 Run: python -m orchestrator.auth_service
 Port: 8003
-
-Orchestrator RAG stays on 8002. Research agent stays on 8001.
-Same JWT secret. That is three Python processes, not one God app.
 """
 
 from __future__ import annotations
@@ -12,13 +9,13 @@ from __future__ import annotations
 import os
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Form, HTTPException
+from fastapi import Depends, FastAPI, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 
-from orchestrator.auth import TokenPair, check_password, issue_tokens, rotate_refresh
+from orchestrator.auth import TokenPair, check_password, current_payload, issue_tokens, rotate_refresh
 from orchestrator.config import get_settings
 from orchestrator.middleware import RequestLogMiddleware, setup_logging
+from orchestrator.schemas import LoginBody, MeBody
 
 load_dotenv()
 setup_logging()
@@ -31,11 +28,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-class LoginBody(BaseModel):
-    username: str
-    password: str
 
 
 def _pair_dict(pair: TokenPair) -> dict:
@@ -58,6 +50,26 @@ def login_json(body: LoginBody) -> dict:
     if not check_password(body.username, body.password):
         raise HTTPException(status_code=401, detail="Bad username or password")
     return _pair_dict(issue_tokens(body.username.strip().lower()))
+
+
+@app.post("/auth/sso")
+def sso_login(body: LoginBody) -> dict:
+    if not check_password(body.username, body.password):
+        raise HTTPException(status_code=401, detail="Bad username or password")
+    pair = _pair_dict(issue_tokens(body.username.strip().lower()))
+    pair["sso"] = "lumen-idp"
+    pair["note"] = "OAuth2 password grant as SSO against this app, not Google"
+    return pair
+
+
+@app.get("/auth/me")
+def auth_me(payload: dict = Depends(current_payload)) -> MeBody:
+    settings = get_settings()
+    return MeBody(
+        username=str(payload["sub"]),
+        role=payload.get("role") or "user",
+        env=settings.app_env,
+    )
 
 
 @app.post("/oauth2/token")

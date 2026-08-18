@@ -41,17 +41,19 @@ def remember(task: str, kind: str, text: str) -> None:
 PDF_NAMESPACE = "pdf-uploads"
 
 
-def ingest_pdf_chunks(filename: str, chunks: list[str]) -> int:
-    """Store PDF chunks. Called from pdf_ingest.ingest_pdf_bytes."""
+def ingest_pdf_chunks(filename: str, chunks: list[str], parts: list[str] | None = None) -> int:
+    """Store PDF chunks. kind stays 'pdf' so recall still finds them. part is text|table|image."""
     if uses_pinecone():
         records = []
         for index, chunk in enumerate(chunks):
+            part = (parts[index] if parts and index < len(parts) else "text")[:20]
             records.append(
                 {
                     "_id": record_id(filename, str(index)),
                     TEXT_FIELD: chunk,
                     "filename": filename[:200],
                     "kind": "pdf",
+                    "part": part,
                 }
             )
         upsert_records(PDF_NAMESPACE, records)
@@ -64,9 +66,10 @@ def ingest_pdf_chunks(filename: str, chunks: list[str]) -> int:
     metadatas = []
     safe = str(abs(hash(filename)))
     for index, chunk in enumerate(chunks):
+        part = (parts[index] if parts and index < len(parts) else "text")[:20]
         ids.append(f"pdf-{safe}-{index}")
         documents.append(chunk)
-        metadatas.append({"filename": filename, "kind": "pdf"})
+        metadatas.append({"filename": filename, "kind": "pdf", "part": part})
     if documents:
         collection.upsert(ids=ids, documents=documents, metadatas=metadatas)
     return len(documents)

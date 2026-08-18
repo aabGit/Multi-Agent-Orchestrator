@@ -67,6 +67,17 @@ def test_chunk_text_for_pdfs():
     assert len(chunks) > 1
 
 
+def test_mixed_pdf_stores_original_image_bytes():
+    from orchestrator.pdf_ingest import MIXED_SAMPLE_NAME, generate_mixed_sample_pdf_bytes, ingest_pdf_bytes
+
+    data = generate_mixed_sample_pdf_bytes()
+    assert data[:5] == b"%PDF-"
+    result = ingest_pdf_bytes(MIXED_SAMPLE_NAME, data)
+    assert result["images"] >= 1
+    assert result["image_paths"]
+    assert result["text_chunks"] >= 1
+
+
 def test_prompts_api_has_small_and_large():
     items = list_prompts()
     assert any(row["size"] == "small" for row in items)

@@ -22,7 +22,12 @@ def _parse_json(text: str) -> dict:
 
 
 def supervisor_node(state: OrchestratorState) -> dict:
-    """The only node that decides WHO goes next. Workers never pick each other."""
+    """Rank-based supervisor logic.
+
+    This is the key to the multi-agent rank strategy: the supervisor decides the
+    next specialist based on the shared task state. Workers do not directly call
+    one another; they write to the shared memory and hand control back here.
+    """
     settings = get_settings()
     if state.get("turn", 0) >= settings.max_turns:
         return {"next_agent": "finish", "log": state.get("log", []) + ["supervisor: max turns"]}

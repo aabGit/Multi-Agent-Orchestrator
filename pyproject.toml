@@ -29,10 +29,13 @@ dependencies = [
   "uvicorn[standard]>=0.30.0",
   "python-multipart>=0.0.9",
   "pypdf>=5.0.0",
+  "pdfplumber>=0.11.0",
   "reportlab>=4.2.0",
   "PyJWT>=2.8.0",
   "kafka-python>=2.0.2",
   "redis>=5.0.0",
+  "google-api-python-client>=2.150.0",
+  "google-auth>=2.35.0",
 ]
 
 [project.optional-dependencies]
@@ -43,7 +46,9 @@ orchestrator = "orchestrator.cli:main"
 orchestrator-mcp = "orchestrator.mcp_server:main"
 orchestrator-api = "orchestrator.api:main"
 orchestrator-auth = "orchestrator.auth_service:main"
+orchestrator-pdf = "orchestrator.pdf_service:main"
 orchestrator-gateway = "orchestrator.gateway:main"
+orchestrator-services = "orchestrator.microservices:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
