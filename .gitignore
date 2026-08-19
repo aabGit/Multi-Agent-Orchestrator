@@ -27,6 +27,8 @@ build/
 
 # Local data directories
 .chroma/
+:memory:.ses
+*.ses
 samples/
 pdfs/
 pdf_assets/
