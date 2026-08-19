@@ -210,7 +210,7 @@ def test_rbac_admin_vs_user():
     admin_headers = {"Authorization": f"Bearer {admin.json()['access_token']}"}
     me = client.get("/auth/me", headers=admin_headers)
     assert me.status_code == 200
-    assert me.json()["username"] == "aleem"
+    assert me.json()["username"] == settings.auth_username.strip().lower()
     assert me.json()["role"] == "admin"
     assert me.json()["env"] == "local"
     settings = get_settings()
@@ -234,3 +234,26 @@ def test_rbac_admin_vs_user():
     assert wiped.status_code == 200
     health = client.get("/health")
     assert health.json()["env"] == "local"
+    assert health.json()["neo4j_enabled"] is False
+    graph = client.get("/graph", headers=guest_headers)
+    assert graph.status_code == 200
+    body = graph.json()
+    assert "relationships" in body["purpose"]
+    assert body["neo4j_enabled"] is False
+    assert "hops" in body
+    concepts = client.get("/concepts", headers=guest_headers)
+    assert any(row["id"] == "neo4j" for row in concepts.json()["concepts"])
+
+
+def test_graph_store_records_hops_in_memory_when_neo4j_off():
+    from orchestrator.graph_store import neighbor_map, recent_hops, record_assignment
+
+    hop = record_assignment("brief LangGraph", "supervisor", "researcher", 1)
+    assert hop["stored"] == "memory"
+    assert hop["rel"] == "ASSIGNED"
+    assert hop["src"] == "supervisor"
+    assert hop["dst"] == "researcher"
+    hops = recent_hops()
+    assert hops[0]["dst"] == "researcher"
+    neighbors = neighbor_map()
+    assert "researcher" in neighbors.get("supervisor", [])

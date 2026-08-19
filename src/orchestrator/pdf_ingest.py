@@ -278,6 +278,7 @@ def sample_pdf_specs() -> list[tuple[str, str, list[str]]]:
         ("04-langgraph.pdf", "LangGraph SAMPLE", ["TEST-CODE-04", "Project 1 loop: plan, search, ingest, synthesize, critique.", "Critique may send the agent back to search."]),
         ("05-jwt-oauth.pdf", "JWT SAMPLE", ["TEST-CODE-05", "Access JWT lasts 15 minutes. Refresh tokens rotate and old jti cannot be reused.", "Demo user is aleem."]),
         ("06-kafka.pdf", "Kafka SAMPLE", ["TEST-CODE-06", "Kafka publish is optional. KAFKA_ENABLED=false means chat still works without a broker.", "retry_call retries publish three times."]),
+        ("22-neo4j.pdf", "Neo4j SAMPLE", ["TEST-CODE-22", "Neo4j stores relationships: supervisor ASSIGNED worker. Chroma stores similar PDF text, not who routed to whom.", "NEO4J_ENABLED=false keeps hops in memory so GET /graph works without Bolt."]),
         ("07-fastapi.pdf", "FastAPI SAMPLE", ["TEST-CODE-07", "Project 2 RAG API listens on port 8002. Auth microservice listens on port 8003.", "Swagger is GET /docs."]),
         ("08-chroma.pdf", "Chroma SAMPLE", ["TEST-CODE-08", "Local vectors live in the .chroma folder. Do not commit it.", "PDF chunks use collection pdf_memory."]),
         ("09-pinecone.pdf", "Pinecone SAMPLE", ["TEST-CODE-09", "Integrated index text field is chunk_text. Indexes are created on first use.", "VECTOR_DB=auto uses Pinecone only if a key is set."]),

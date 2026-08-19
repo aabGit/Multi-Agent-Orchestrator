@@ -30,6 +30,7 @@ from orchestrator.history_store import (
     list_chats,
     save_messages,
 )
+from orchestrator.graph_store import neighbor_map, recent_hops
 from orchestrator.kafka_bus import publish, recent_events
 from orchestrator.middleware import RequestLogMiddleware, setup_logging
 from orchestrator.drive_pdfs import (
@@ -62,7 +63,7 @@ setup_logging()
 app = FastAPI(
     title="Multi-Agent Orchestrator",
     version="0.2.0",
-    description="JWT/OAuth2, PDF RAG chat, Kafka events, supervisor graph.",
+    description="JWT/OAuth2, PDF RAG chat, optional Kafka/Neo4j, supervisor graph.",
 )
 app.add_middleware(RequestLogMiddleware)
 app.add_middleware(RateLimitMiddleware, limit=get_settings().rate_limit_per_minute, window_s=60)
@@ -86,7 +87,12 @@ def _pair_dict(pair: TokenPair) -> dict:
 @app.get("/health")
 def health() -> dict:
     settings = get_settings()
-    return {"ok": True, "env": settings.app_env, "public_url": settings.public_url}
+    return {
+        "ok": True,
+        "env": settings.app_env,
+        "public_url": settings.public_url,
+        "neo4j_enabled": settings.neo4j_enabled,
+    }
 
 
 @app.get("/catalog/apis")
@@ -137,6 +143,7 @@ def catalog_apis(_admin: str = Depends(require_admin)) -> dict:
             {"method": "POST", "path": "/client-logs", "fn": "client_log"},
             {"method": "GET", "path": "/client-logs", "fn": "client_logs_list", "rbac": "admin"},
             {"method": "POST", "path": "/feedback", "fn": "feedback"},
+            {"method": "GET", "path": "/graph", "fn": "graph_hops"},
             {"method": "POST", "path": "/run", "fn": "run"},
         ],
     }
@@ -200,6 +207,19 @@ def concepts(_user: str = Depends(current_user)) -> dict:
 @app.get("/events")
 def kafka_events(_admin: str = Depends(require_admin)) -> dict:
     return {"events": recent_events(), "folder": "google_drive"}
+
+
+@app.get("/graph")
+def graph_hops(_user: str = Depends(current_user)) -> dict:
+    """Supervisor → worker assignments. Neo4j when enabled, else in-memory hops."""
+    settings = get_settings()
+    return {
+        "purpose": "relationships (who assigned whom), not similar text",
+        "vs_chroma": "Chroma/Pinecone retrieve chunks. Neo4j stores ASSIGNED/ROUTED edges.",
+        "neo4j_enabled": settings.neo4j_enabled,
+        "hops": recent_hops(),
+        "neighbors": neighbor_map(),
+    }
 
 
 @app.get("/sample-pdfs")
@@ -436,6 +456,7 @@ def run(body: RunRequest, _user: str = Depends(current_user)) -> dict:
         "review": final.get("review"),
         "log": final.get("log"),
         "turns": final.get("turn"),
+        "graph": {"hops": recent_hops(12), "neighbors": neighbor_map()},
     }
 
 

@@ -102,7 +102,7 @@ Important variables include:
 - OPENAI_API_KEY, ANTHROPIC_API_KEY, OLLAMA_HOST, etc.
 - VECTOR_DB, PINECONE_API_KEY, CHROMA_PATH
 - JWT_SECRET, AUTH_USERNAME, AUTH_PASSWORD, GUEST_USERNAME, GUEST_PASSWORD
-- KAFKA_ENABLED, REDIS_ENABLED
+- KAFKA_ENABLED, REDIS_ENABLED, NEO4J_ENABLED
 - GOOGLE_DRIVE_FOLDER_ID and GOOGLE_DRIVE_CREDENTIALS_FILE when using Drive-backed PDF features
 
 The project is designed to run with placeholders and optional external credentials. No real secrets should be saved in the repository.
@@ -162,6 +162,7 @@ This requires a configured LLM provider and credentials in the environment.
 - [src/orchestrator/api.py](src/orchestrator/api.py): FastAPI main application and routes.
 - [src/orchestrator/agents.py](src/orchestrator/agents.py): supervisor and worker behavior.
 - [src/orchestrator/graph.py](src/orchestrator/graph.py): LangGraph workflow definition.
+- [src/orchestrator/graph_store.py](src/orchestrator/graph_store.py): optional Neo4j / in-memory supervisor hops.
 - [src/orchestrator/rag.py](src/orchestrator/rag.py): retrieval and memory logic.
 - [src/orchestrator/pdf_ingest.py](src/orchestrator/pdf_ingest.py): PDF text and table extraction.
 - [src/orchestrator/auth.py](src/orchestrator/auth.py): JWT and refresh-token logic.

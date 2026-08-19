@@ -36,6 +36,11 @@ def list_concepts() -> list[dict]:
             "text": "A log of events many services can read. We publish pdf.uploaded and chat.asked when KAFKA_ENABLED=true. If Kafka is down, chat still works.",
         },
         {
+            "id": "neo4j",
+            "title": "What is Neo4j?",
+            "text": "A graph database (nodes + named relationships + properties), queried with Cypher. Why: path questions like who assigned whom — not similar PDF text (that is Chroma). Syntax: MERGE (s:Agent {name:$src})-[:ASSIGNED]->(d). Realtime: supervisor_node writes the hop in the same /run request. Default NEO4J_ENABLED=false; hops still sit in memory.",
+        },
+        {
             "id": "redis",
             "title": "What is Redis?",
             "text": "An in-memory store. We use it (when REDIS_ENABLED=true) to hold refresh-token ids so rotation survives a process restart. If Redis is off, tokens live in a Python dict.",

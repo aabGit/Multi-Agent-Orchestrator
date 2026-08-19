@@ -5,6 +5,7 @@ import json
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from orchestrator.config import get_settings
+from orchestrator.graph_store import record_assignment
 from orchestrator.llm import get_chat_model
 from orchestrator.rag import recall, remember
 from orchestrator.state import AgentName, OrchestratorState
@@ -30,6 +31,7 @@ def supervisor_node(state: OrchestratorState) -> dict:
     """
     settings = get_settings()
     if state.get("turn", 0) >= settings.max_turns:
+        record_assignment(state.get("task") or "", "supervisor", "finish", int(state.get("turn") or 0))
         return {"next_agent": "finish", "log": state.get("log", []) + ["supervisor: max turns"]}
 
     model = get_chat_model(temperature=0)
@@ -66,7 +68,9 @@ def supervisor_node(state: OrchestratorState) -> dict:
     reason = payload.get("reason", "")
     log = list(state.get("log") or [])
     log.append(f"supervisor -> {nxt}: {reason}")
-    return {"next_agent": nxt, "log": log, "turn": int(state.get("turn") or 0) + 1}
+    turn = int(state.get("turn") or 0) + 1
+    record_assignment(state.get("task") or "", "supervisor", str(nxt), turn)
+    return {"next_agent": nxt, "log": log, "turn": turn}
 
 
 def researcher_node(state: OrchestratorState) -> dict:

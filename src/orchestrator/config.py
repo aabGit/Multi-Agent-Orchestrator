@@ -59,14 +59,15 @@ class Settings(BaseSettings):
     pinecone_embed_model: str = "llama-text-embed-v2"
     max_turns: int = 8
 
-    jwt_secret: str = "replace-with-a-secure-secret"
+    jwt_secret: str = "local-dev-jwt-secret-change-me-32b+"
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
     refresh_token_days: int = 7
-    auth_username: str = "aleem"
-    auth_password: str = "aleem123"
+    # Login users come from .env only. Do not put real passwords here.
+    auth_username: str = ""
+    auth_password: str = ""
     guest_username: str = "guest"
-    guest_password: str = "guest123"
+    guest_password: str = ""
 
     # Three named configs for interviews. Only APP_ENV=local is a real running server.
     app_env: AppEnv = Field(
@@ -89,6 +90,12 @@ class Settings(BaseSettings):
     # Sample test PDFs: Google Drive folder only (share the folder with the service account).
     google_drive_folder_id: str = ""
     google_drive_credentials_file: str = ""
+
+    # Optional Neo4j. Default off so pytest needs no Bolt server.
+    neo4j_enabled: bool = False
+    neo4j_uri: str = "bolt://127.0.0.1:7687"
+    neo4j_user: str = "neo4j"
+    neo4j_password: str = "password"
 
 
 @lru_cache

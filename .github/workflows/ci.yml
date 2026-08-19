@@ -15,4 +15,10 @@ jobs:
       - name: Install
         run: pip install -e ".[dev]"
       - name: Test
+        env:
+          AUTH_USERNAME: ci-admin
+          AUTH_PASSWORD: ci-test-password
+          GUEST_USERNAME: guest
+          GUEST_PASSWORD: ci-guest-password
+          JWT_SECRET: ci-only-jwt-secret-change-me-32b+
         run: pytest
