@@ -1,6 +1,6 @@
 # Ignore generated docs and build artifacts
+docs/
 /docs/
-!Docs/
 
 # Python virtual environments and caches
 __pycache__/
