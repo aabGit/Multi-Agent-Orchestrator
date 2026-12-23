@@ -1,253 +1,186 @@
-# Multi-Agent Orchestrator
+Multi-Agent Orchestrator
 
-## Overview
+A LangGraph supervisor that coordinates four specialist agents (researcher, writer, coder, reviewer), plus a retrieval-augmented chat service over uploaded PDFs, behind a JWT-secured FastAPI backend.
 
-This repository is an independent hands-on AI architecture project that demonstrates multi-agent orchestration, retrieval-augmented generation, FastAPI services, JWT-based authentication, MCP-style tool usage, and distributed-application patterns without claiming a production deployment.
+Status: independent hands-on project, built to explore agent orchestration and RAG design end to end. It runs locally; it is not a production deployment. See Status and roadmap.
 
-The implementation centers on a LangGraph supervisor that routes work to a researcher, writer, coder, and reviewer. The system also includes optional PDF ingestion, local Chroma fallback, Pinecone integration when configured, and multiple FastAPI processes that can run in the same codebase as separate local services.
+Problem it solves
 
-## Architecture
+Single-prompt LLM calls are hard to control on multi-step work: research, drafting, coding and quality review all get mixed into one answer, and when it goes wrong you cannot see where.
 
-This project is not a cloud-native platform or Kubernetes deployment. It is a single Python repository with multiple independently runnable FastAPI processes for local development and demonstration.
+This project splits that work into specialist agents with one supervisor in charge, so every hand-off is explicit, logged and bounded. Next to it, a document Q&A path answers questions about uploaded PDFs and falls back in a fixed order (model → PDF retrieval → web search → memory store) so you always know which source produced the answer.
 
-```mermaid
-flowchart TD
-    A[HTTP client or UI] --> B[FastAPI API :8002]
-    B --> C[LangGraph supervisor]
-    C --> D[Researcher]
-    C --> E[Writer]
-    C --> F[Coder]
-    C --> G[Reviewer]
-    B --> H[RAG retrieval / PDF ingestion]
-    H --> I[Chroma or Pinecone]
-    B --> J[MCP tool layer]
-    B --> K[Auth service :8003]
-    B --> L[PDF service :8005]
-    B --> M[Optional gateway :8004]
-```
+Architecture
 
-The repo does not include a React frontend in this workspace. The project behaves as a backend service and local demo architecture.
+There are two main flows in the API:
 
-## Services
+• POST /run: the multi-agent workflow (LangGraph).
+• POST /chat: the RAG question-answering chain over uploaded PDFs.
 
-| Service                    | Purpose                                            | Port     | Run command                          |
-| -------------------------- | -------------------------------------------------- | -------- | ------------------------------------ |
-| orchestrator.api           | Main RAG/chat API and LangGraph execution endpoint | 8002     | python -m orchestrator.api           |
-| orchestrator.auth_service  | JWT login, refresh rotation, auth endpoints        | 8003     | python -m orchestrator.auth_service  |
-| orchestrator.pdf_service   | PDF store and Google Drive integration             | 8005     | python -m orchestrator.pdf_service   |
-| orchestrator.gateway       | Optional proxy/gateway process                     | 8004     | python -m orchestrator.gateway       |
-| orchestrator.microservices | Starts the local service set together              | multiple | python -m orchestrator.microservices |
+flowchart TB
+    Client[Client / UI] -->|JWT| API[FastAPI API :8002<br/>rate limit · input/output guardrails]
+    Auth[Auth service :8003<br/>JWT access + refresh rotation] -.issues tokens.-> Client
 
-These are separate local FastAPI processes in one repository, not a production service mesh or Kubernetes deployment.
+    subgraph Agents["POST /run · LangGraph supervisor pattern"]
+        direction TB
+        SUP{{Supervisor<br/>LLM picks next worker<br/>JSON output · MAX_TURNS brake}}
+        R[Researcher<br/>web search + page fetch]
+        W[Writer<br/>markdown deliverable]
+        C[Coder<br/>Python module]
+        V[Reviewer<br/>issues / approve]
+        F([Finish])
+        SUP --> R & W & C & V
+        R & W & C & V -->|update shared state| SUP
+        SUP --> F
+    end
 
-## AI Workflow
+    subgraph RAG["POST /upload + POST /chat · RAG pipeline"]
+        direction TB
+        UP[PDF upload<br/>pypdf / pdfplumber] --> CH[Chunking<br/>400-word windows, 60 overlap<br/>tables as markdown<br/>images as metadata pointers]
+        CH --> VS[(Vector store<br/>Pinecone integrated embeddings<br/>or local Chroma)]
+        Q[Question] --> L1[1 · LLM only]
+        L1 -->|document question, model unsure| L2[2 · Retrieve PDF chunks]
+        L2 -->|NOT_FOUND| L3[3 · Web search]
+        L3 -->|NOT_FOUND| L4[4 · Agent memory store]
+        VS --> L2
+    end
 
-The runtime workflow is implemented in the LangGraph graph in [src/orchestrator/graph.py](src/orchestrator/graph.py) and worker logic in [src/orchestrator/agents.py](src/orchestrator/agents.py).
+    API --> Agents
+    API --> RAG
+    Agents -->|remember / recall team memory| VS
+    R --> Tools[Tools: DuckDuckGo search, page fetch<br/>also exposed as an MCP server]
+    Agents -.supervisor hops.-> NEO[(Neo4j, optional)]
+    API -.events.-> KAFKA[(Kafka, optional)]
+    Auth -.refresh token ids.-> REDIS[(Redis, optional)]
+    API --> LLM[LLM factory<br/>OpenAI · Anthropic · Ollama · Azure OpenAI · Bedrock]
 
-- Supervisor: decides the next worker based on task state and turn count.
-- Researcher: gathers external search results and summarizes them.
-- Writer: produces a markdown-style deliverable from notes and prior review feedback.
-- Coder: generates Python code when the task requires implementation.
-- Reviewer: evaluates quality and returns approval or issues.
-- State: shared typed state stores task, notes, draft, code, review, log, and turn count.
-- Routing: conditional edges route from supervisor to researcher, writer, coder, reviewer, or finish.
-- Finish condition: graph exits when the supervisor chooses finish or the turn limit is reached.
+Multi-agent workflow (/run)
 
-The state machine is intentionally simple and transparent rather than a large autonomous system.
+Code: graph.py, agents.py, state.py
 
-## RAG
+Node	What it does
+Supervisor	Sends a trimmed snapshot of shared state to the LLM and asks for JSON {"next": ..., "reason": ...}. Invalid output falls back to a safe default. Stops at MAX_TURNS (default 8).
+Researcher	Runs a web search, fetches the top 3 pages, stores raw notes in vector memory, then summarises them into bullets with URLs.
+Writer	Writes a markdown deliverable from the notes (or recalled memory) and addresses any reviewer comments.
+Coder	Produces a single runnable Python module, only when the task asks for code.
+Reviewer	Lists issues and says whether the work is good enough. The supervisor reads this and decides whether to send it back to the writer.
+Finish	Packages the final output.
 
-The retrieval pipeline is implemented in [src/orchestrator/rag.py](src/orchestrator/rag.py), [src/orchestrator/pdf_ingest.py](src/orchestrator/pdf_ingest.py), and [src/orchestrator/pinecone_store.py](src/orchestrator/pinecone_store.py).
+Agents never call each other. They write to one typed shared state (notes, draft, code, review, log, turn) and return control to the supervisor. Every routing decision is appended to log and, optionally, recorded as a graph edge in Neo4j, so a run can be replayed and explained.
 
-- Document ingestion: uploaded PDF files are parsed with pypdf, chunked, and indexed.
-- Chunking: text is split into word-based windows with overlap; tables are stored as markdown; images are kept as metadata pointers.
-- Embeddings: the project uses Pinecone vector search when PINECONE_API_KEY is present; otherwise it falls back to local Chroma.
-- Vector store: Chroma via PersistentClient or Pinecone index.
-- Retrieval: recall functions query vector memory for task memory or PDF chunks.
-- Context construction: retrieved text is joined into memory blocks and passed into the model prompt.
-- Answer generation: the FastAPI chat flow calls the LLM and includes retrieved context for answer synthesis.
+RAG pipeline (/upload, /chat)
 
-The default behavior is local Chroma unless Pinecone is configured with a valid API key.
+Code: pdf_ingest.py, rag.py, pinecone_store.py, chat_pipeline.py
 
-## Authentication
+• Ingestion: PDFs up to 8 MB, optionally stored in Google Drive first. Text via pypdf, tables kept as markdown so columns survive, images indexed as metadata pointers only.
+• Chunking: 400-word windows with 60-word overlap.
+• Embeddings and store: Pinecone integrated index with hosted embeddings (llama-text-embed-v2) when PINECONE_API_KEY is set; otherwise local Chroma with its default embeddings. Switch with VECTOR_DB=auto|pinecone|chroma.
+• Retrieval and answer: general questions go straight to the LLM. Questions about documents try the LLM, then top-k PDF chunks with a strict "reply NOT_FOUND if not in the notes" prompt, then web search, then the agent memory store. The response returns the source and the path taken.
+• Upload summary: each upload is summarised in 5 to 8 bullets on ingest.
 
-Authentication is implemented in [src/orchestrator/auth.py](src/orchestrator/auth.py) and exposed through the FastAPI services.
+Platform pieces
 
-- JWT access tokens: used for authorization on protected endpoints.
-- Refresh tokens: issued alongside access tokens for token renewal.
-- Refresh-token rotation: the refresh flow validates a JWT, consumes the stored JTI, and issues a new pair.
-- RBAC/role claims: role is stored in the JWT as admin or user.
-- Authentication service: [src/orchestrator/auth_service.py](src/orchestrator/auth_service.py) handles login and token exchange.
-- Environment-based credentials: demo users are loaded from environment variables such as AUTH_USERNAME, AUTH_PASSWORD, and GUEST_PASSWORD.
+• Auth: JWT access tokens (15 min) and refresh tokens (7 days) with rotation, role claims (admin / user) for RBAC, OAuth2 password flow endpoint. Credentials come from environment variables only.
+• Guardrails: keyword-based input filter (prompt-injection phrases, pasted secrets, 4000-char limit) and output redaction of secret patterns plus length cap.
+• Rate limiting: in-memory sliding window per client IP, returns 429 with Retry-After.
+• MCP: search_web and fetch_page exposed as an MCP tool server, the same functions the researcher uses.
+• Observability: LangSmith tracing (enabled through LANGCHAIN_* env vars), request logging middleware, supervisor hop log.
+• Optional infra (off by default, app works without it): Kafka events (pdf.uploaded, chat.asked) with retry, Redis for refresh-token state, Neo4j for the agent routing graph. docker-compose.yml starts Redpanda, Redis and Neo4j.
+• Services: the API (8002), auth (8003), PDF/Drive (8005) and an optional gateway (8004) are separate FastAPI processes in one codebase.
 
-No real credentials are committed to the repository. Use placeholders in the environment files.
+Tech stack
 
-## MCP and Tools
+Python 3.11 · LangGraph · LangChain · LangSmith · FastAPI · Pinecone · Chroma · pypdf / pdfplumber · PyJWT · MCP Python SDK · DuckDuckGo search · Kafka (Redpanda) · Redis · Neo4j · Docker · GitHub Actions · pytest
 
-The MCP integration exists in [src/orchestrator/mcp_server.py](src/orchestrator/mcp_server.py), and tool execution is in [src/orchestrator/tools.py](src/orchestrator/tools.py).
+LLM providers: OpenAI, Anthropic, Ollama, Azure OpenAI, Amazon Bedrock (one factory, chosen by LLM_PROVIDER).
 
-- search_web: performs web search using DuckDuckGo.
-- fetch_page: fetches and cleans a page body for downstream reasoning.
-- MCP server: exposes these tools as an MCP endpoint for local demo usage.
+Run locally
 
-This is a lightweight local tool layer, not a full distributed tool platform.
-
-## Configuration
-
-The repository expects environment variables to be supplied via a local .env file copied from [.env.example](.env.example).
-
-Important variables include:
-
-- LLM_PROVIDER
-- OPENAI_API_KEY, ANTHROPIC_API_KEY, OLLAMA_HOST, etc.
-- VECTOR_DB, PINECONE_API_KEY, CHROMA_PATH
-- JWT_SECRET, AUTH_USERNAME, AUTH_PASSWORD, GUEST_USERNAME, GUEST_PASSWORD
-- KAFKA_ENABLED, REDIS_ENABLED, NEO4J_ENABLED
-- GOOGLE_DRIVE_FOLDER_ID and GOOGLE_DRIVE_CREDENTIALS_FILE when using Drive-backed PDF features
-
-The project is designed to run with placeholders and optional external credentials. No real secrets should be saved in the repository.
-
-## Running Locally
-
-First, install dependencies and create the local environment:
-
-```bash
-cd /Users/aleembasha/Projects/multi-agent-orchestrator
-python3.11 -m venv .venv
-source .venv/bin/activate
+git clone https://github.com/aabGit/Multi-Agent-Orchestrator.git
+cd Multi-Agent-Orchestrator
+python3.11 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-cp .env.example .env
-```
+cp .env.example .env        # set LLM_PROVIDER and its API key, JWT_SECRET, AUTH_USERNAME / AUTH_PASSWORD
 
-Then start the main API:
+Start the services:
 
-```bash
+python -m orchestrator.microservices   # API :8002, auth :8003, PDF :8005
+# or just the main API
 python -m orchestrator.api
-```
 
-The app listens on port 8002 by default and exposes health and docs endpoints.
+Try it:
 
-Start the auth service:
+# CLI: run the agent team on one task
+python -m orchestrator.cli "Write a short architecture summary for a multi-agent system"
 
-```bash
-python -m orchestrator.auth_service
-```
+# API docs
+open http://127.0.0.1:8002/docs
 
-This listens on port 8003 by default.
+Main endpoints: POST /auth/login, POST /run, POST /upload, POST /chat, POST /summarize, GET /graph, WebSocket chat at /ws/chat.
 
-Start multiple local services together:
+Optional infra: docker compose up, then set KAFKA_ENABLED, REDIS_ENABLED or NEO4J_ENABLED to true.
 
-```bash
-python -m orchestrator.microservices
-```
+MCP tool server: orchestrator-mcp.
 
-This launches the API, auth service, and PDF service on their configured ports.
+Tests: pytest (also run in CI on every push).
 
-The optional gateway process is enabled only when GATEWAY_ENABLED=true:
+Design decisions and trade-offs
 
-```bash
-python -m orchestrator.gateway
-```
+Supervisor pattern, not a free-for-all swarm. One node owns routing, so every hand-off is a logged decision with a reason. Easier to debug, trace and put limits on. Trade-off: an extra LLM call per hop, and the supervisor is a single point of judgement.
 
-The CLI entry point is available as:
+Shared typed state instead of agent-to-agent messages. Agents read and write one whiteboard. Simple to inspect and test; the cost is that the snapshot sent to the supervisor has to be trimmed (800 chars per field) to control tokens.
 
-```bash
-python -m orchestrator.cli "Explain the supervisor pattern in one paragraph"
-```
+Hard turn limit. MAX_TURNS caps cost and latency and stops writer/reviewer loops. Trade-off: a hard task can end before the reviewer approves.
 
-This requires a configured LLM provider and credentials in the environment.
+Cheapest source first in the chat chain. General questions never touch retrieval. Document questions escalate only when the previous step answers NOT_FOUND, and the response says which source answered. Trade-off: up to four LLM calls on a full miss.
 
-## Project Structure
+Grounding prompt with an explicit NOT_FOUND. The RAG step must refuse when the chunks do not contain the answer, which cuts hallucinated citations.
 
-- [src/orchestrator/api.py](src/orchestrator/api.py): FastAPI main application and routes.
-- [src/orchestrator/agents.py](src/orchestrator/agents.py): supervisor and worker behavior.
-- [src/orchestrator/graph.py](src/orchestrator/graph.py): LangGraph workflow definition.
-- [src/orchestrator/graph_store.py](src/orchestrator/graph_store.py): optional Neo4j / in-memory supervisor hops.
-- [src/orchestrator/rag.py](src/orchestrator/rag.py): retrieval and memory logic.
-- [src/orchestrator/pdf_ingest.py](src/orchestrator/pdf_ingest.py): PDF text and table extraction.
-- [src/orchestrator/auth.py](src/orchestrator/auth.py): JWT and refresh-token logic.
-- [src/orchestrator/auth_service.py](src/orchestrator/auth_service.py): auth microservice.
-- [src/orchestrator/pdf_service.py](src/orchestrator/pdf_service.py): PDF microservice.
-- [src/orchestrator/gateway.py](src/orchestrator/gateway.py): optional proxy process.
-- [src/orchestrator/mcp_server.py](src/orchestrator/mcp_server.py): MCP tool server.
-- [src/orchestrator/config.py](src/orchestrator/config.py): settings and environment-backed configuration.
-- [tests/test_core.py](tests/test_core.py): core behavior tests.
-- [tests/test_microservices.py](tests/test_microservices.py): service-level tests.
+Pluggable vector store and LLM. Pinecone with hosted embeddings for a managed path, Chroma for zero-cost local runs; five LLM providers behind one factory. Avoids lock-in and keeps tests offline.
 
-## Architecture Trade-offs
+Optional infra degrades gracefully. Kafka, Redis and Neo4j are off by default and every call falls back to in-memory, so the app and CI run with no Docker.
 
-### Why microservices-style architecture?
+Guardrails are deliberately simple. Keyword filters and regex redaction are cheap and predictable, but not a replacement for a moderation model or policy engine.
 
-Because the repository demonstrates separate local processes for auth, API, and PDF handling without requiring a full deployment platform. This makes boundaries visible and easy to reason about in an interview or learning environment.
+Separate processes for auth, API and PDFs. Makes service boundaries visible and lets auth evolve independently. Trade-off: more ports and startup steps than a single app.
 
-### Why not a monolith?
+Status and roadmap
 
-The project keeps the main services independent to show how separate concerns can be split across processes while still living in one codebase.
+Working in the code today: supervisor graph with four agents, PDF ingestion and chunking, Pinecone/Chroma retrieval, tiered chat answer chain, JWT auth with refresh rotation and RBAC, guardrails, rate limiting, MCP tool server, optional Kafka/Redis/Neo4j, unit and API tests in CI.
 
-### Why separate processes?
+Limits to know: chat history, rate-limit counters and (by default) refresh tokens are in memory and reset on restart. /run is synchronous with no streaming. No production deployment config.
 
-It clarifies service boundaries, local port separation, and the idea that authentication, PDF ingest, and API logic can evolve independently.
+Planned:
 
-### What are the trade-offs?
+☐︎ Let the researcher agent retrieve from the uploaded PDF knowledge base before searching the web, so the agent team and the RAG pipeline share one knowledge layer.
+☐︎ Parse the reviewer's {"approve": true/false} and use it as a routing rule, not only as text for the supervisor.
+☐︎ Scope local Chroma agent memory per task (task filter and collision-safe ids), and point the memory-store fallback at the same Pinecone namespaces the agents write to.
+☐︎ End-to-end test of the graph with a fake LLM, plus a small evaluation set for retrieval quality (hit rate, faithfulness).
+☐︎ Stream agent steps to the client and add a LangGraph checkpointer for resumable runs and a human-approval step.
+☐︎ Persist chat history in a database.
 
-More startup complexity, multiple ports, and more moving parts than a single app. The architecture is educational and local-first, not a production operating model.
+Project structure
 
-### What would change for production?
+src/orchestrator/
+  graph.py            LangGraph supervisor graph
+  agents.py           supervisor and worker nodes
+  state.py            shared typed state
+  llm.py              LLM provider factory
+  tools.py            web search and page fetch
+  mcp_server.py       MCP tool server
+  rag.py              vector memory and PDF retrieval
+  pinecone_store.py   Pinecone integrated index helper
+  pdf_ingest.py       PDF text / table / image extraction and chunking
+  chat_pipeline.py    tiered answer chain
+  guardrails.py       input checks and output redaction
+  auth.py             JWT, refresh rotation, roles
+  api.py              main FastAPI app
+  auth_service.py     auth service
+  pdf_service.py      PDF / Google Drive service
+  gateway.py          optional gateway
+  microservices.py    starts the local services together
+tests/                unit and API tests
 
-A production version would likely add stricter deployment, service discovery, secrets management, observability, and network controls. This repo intentionally stops short of claiming those capabilities.
+Security
 
-## Limitations
-
-This project is intentionally limited and honest about its scope:
-
-- It is a local development and interview project, not a production deployment.
-- There is no Kubernetes, service mesh, or cloud orchestration configuration in this repository.
-- LLM access requires external credentials or a local provider such as Ollama.
-- Pinecone is optional and only used if configured.
-- Google Drive integration requires valid credentials and a configured folder.
-- Kafka and Redis are optional and disabled by default.
-- The gateway is optional and not required for the main workflow.
-
-## Interview Discussion
-
-### Why LangGraph?
-
-It gives a clear state machine and explicit routing between worker nodes, which makes the agent orchestration easy to explain and debug.
-
-### Why multi-agent architecture?
-
-It separates research, writing, coding, and review into distinct responsibilities while keeping one coordinator in charge.
-
-### Why RAG?
-
-The system adds retrieval to improve factual grounding and context for user questions and PDF content.
-
-### Why microservices?
-
-The repo demonstrates how different responsibilities can be isolated into separate local FastAPI processes without requiring a production platform.
-
-### Why separate FastAPI processes?
-
-It keeps concerns like auth, PDF handling, and API logic visibly separated and highlights the trade-offs of local service boundaries.
-
-### Why JWT refresh tokens?
-
-They support short-lived access tokens and stateful rotation for safer login flows without hard-coding credentials.
-
-### How are failures handled?
-
-Kafka publishes are optional and fail-safe, Redis refresh tokens degrade to in-memory storage when disabled, and the app returns controlled HTTP errors rather than crashing the whole service.
-
-### How would this change for production?
-
-The same architecture would likely mature into controlled deployment, proper secret storage, more observability, and stronger authentication and scaling policies.
-
-## Security
-
-This project follows a simple rule: secrets are loaded from environment variables, not committed to code.
-
-- .env is ignored by Git.
-- .env.example contains placeholders only.
-- JWT secret values and provider keys must be configured outside source control.
-
-Do not commit real secrets or local credentials.
+Secrets are read from environment variables only. .env is git-ignored and .env.example holds placeholders. Change JWT_SECRET and the demo credentials before running anywhere shared.
